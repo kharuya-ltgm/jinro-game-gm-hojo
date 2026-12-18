@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>人狼GMノート</title>
+<meta name="claude:search" content="人狼ゲームのゲームマスター（GM）向け進行補助ツール。参加者の登録、役職のランダム配役、夜の進行台本、襲撃・占い・護衛の記録、投票集計、処刑、勝敗判定、議論タイマーに対応。夜は暗く昼は明るく切り替わる画面。ワードウルフや人狼ジャッジの進行表に近い。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Shippori+Mincho+B1:wght@600;800&family=Zen+Kaku+Gothic+New:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*,*::before,*::after{box-sizing:inherit}
+body{--bg:#eef1ed;--card:#fff;--ink:#1b2430;--mut:#5d6b78;--line:#d3dbd6;--acc:#1f6f78;--accink:#fff;--bad:#b2344a;--orb:#e0a030;
+margin:0;min-height:100vh;background:var(--bg);color:var(--ink);font:16px/1.7 "Zen Kaku Gothic New",system-ui,sans-serif;transition:background .5s,color .5s}
+body[data-phase=night]{--bg:#12152b;--card:#1c2040;--ink:#e9e6d4;--mut:#a3a6c4;--line:#2f3563;--acc:#f2b04e;--accink:#1a1630;--bad:#ff7d92;--orb:#f2b04e}
+main{max-width:640px;margin:0 auto;padding:16px 16px 64px}
+h1,h2,.big{font-family:"Shippori Mincho B1",serif;margin:0}
+.top{display:flex;align-items:center;gap:14px;margin:8px 0 18px}
+.orb{width:44px;height:44px;border-radius:50%;flex:none;background:var(--orb)}
+body[data-phase=night] .orb{background:transparent;box-shadow:inset -13px -5px 0 0 var(--orb)}
+.big{font-size:28px;font-weight:800;line-height:1.2}
+.sub{color:var(--mut);font-size:14px}
+section{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin:0 0 14px}
+h2{font-size:19px;margin-bottom:8px}
+p{margin:6px 0}.mut{color:var(--mut);font-size:14px}
+textarea,select{width:100%;font:inherit;color:var(--ink);background:transparent;border:1px solid var(--line);border-radius:8px;padding:10px}
+select option{color:#111}
+textarea{min-height:130px;resize:vertical}
+button{font:inherit;font-weight:700;border:1px solid var(--line);background:transparent;color:var(--ink);border-radius:8px;padding:9px 14px;cursor:pointer;min-height:44px}
+button.pri{background:var(--acc);color:var(--accink);border-color:var(--acc);width:100%;margin-top:10px}
+button.pri:disabled{opacity:.4;cursor:not-allowed}
+button.dng{color:var(--bad);border-color:var(--bad)}
+button:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 0;border-top:1px solid var(--line)}
+.row:first-of-type{border-top:0}
+.row small{display:block;color:var(--mut);font-size:13px;line-height:1.4}
+.st{display:flex;align-items:center;gap:6px}
+.st button{width:44px;padding:0;font-size:20px}
+.st b{min-width:28px;text-align:center;font-size:18px}
+.step{padding:10px 0;border-top:1px solid var(--line)}.step:first-of-type{border-top:0}
+.step select{margin-top:6px}
+.res{background:var(--bg);border-radius:8px;padding:8px 10px}
+.warn{color:var(--bad);font-size:14px}
+.chip{font-size:13px;padding:2px 10px;border-radius:99px;border:1px solid var(--line);background:transparent;min-height:0;font-weight:400}
+.dead{opacity:.5}.dead .nm{text-decoration:line-through}
+.wolf{color:var(--bad)}
+#tm{font:800 44px "Shippori Mincho B1",serif;text-align:center;margin:4px 0}
+#tm.end{color:var(--bad)}
+.tools{display:flex;gap:8px;flex-wrap:wrap}.tools button{flex:1}
+.win{border:2px solid var(--acc)}
+.log{margin:0;padding-left:18px;font-size:14px;color:var(--mut)}
+@media(prefers-reduced-motion:reduce){body{transition:none}}
+</style>
+</head>
+<body>
+<main id="app"></main>
+<script>
+const $=s=>document.querySelector(s);
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const R={villager:['村人','能力なし。議論と投票で人狼を探す'],wolf:['人狼','夜に1人を襲撃する'],seer:['占い師','夜に1人を占い、人狼か人間かを知る'],medium:['霊媒師','処刑された人が人狼だったかを知る'],knight:['騎士','夜に1人を襲撃から守る'],madman:['狂人','人間扱いだが人狼陣営の勝利を目指す'],role1:['役職1','ゲーム中1回、亡くなった村人陣営の人を1人復活させる']};
+const SP=['wolf','seer','knight','medium','madman','role1'];
+const def=()=>({phase:'setup',day:1,names:'',sp:{wolf:1,seer:1,knight:0,medium:0,madman:0,role1:0},first:true,players:[],log:[],night:{wolf:'',seer:'',guard:''},votes:{},last:null,reveal:false,winner:'',min:3,confirm:false});
+let S=(()=>{try{const j=localStorage.getItem('gm');if(j)return Object.assign(def(),JSON.parse(j))}catch(e){}return def()})();
+const save=()=>{try{localStorage.setItem('gm',JSON.stringify(S))}catch(e){}};
+S.sp=Object.assign({},def().sp,S.sp);
+let T={left:S.min*60,run:false,id:0};
+const fmt=s=>String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0');
+const pl=id=>S.players.find(p=>p.id===id);
+const alive=()=>S.players.filter(p=>p.alive);
+const has=r=>S.players.some(p=>p.role===r);
+const liveHas=r=>S.players.some(p=>p.role===r&&p.alive);
+const names=()=>S.names.split('\n').map(s=>s.trim()).filter(Boolean);
+const log=m=>S.log.unshift(m);
+const rec=n=>{const w=n<=6?1:n<=11?2:3;return{wolf:w,seer:n>=5?1:0,knight:n>=6?1:0,medium:n>=8?1:0,madman:n>=9?1:0}};
+
+function render(){document.body.dataset.phase=S.phase==='night'?'night':'day';$('#app').innerHTML=S.phase==='setup'?vSetup():vGame();save()}
+
+function sumH(){const n=names().length,vil=n-SP.reduce((a,r)=>a+S.sp[r],0);
+let w='';if(n<4)w='4人以上で始められます。';else if(vil<0)w='特殊役職が多すぎます。';else if(S.sp.wolf<1)w='人狼が1人以上必要です。';
+return `<p>参加 <b>${n}</b>人／村人 <b>${Math.max(vil,0)}</b>人（自動）</p>${w?`<p class="warn">${w}</p>`:''}<button class="pri" data-act="start" ${w?'disabled':''}>配役を決めて始める</button>`}
+function upSum(){const e=$('#sum');if(e)e.innerHTML=sumH()}
+
+function vSetup(){return `<div class="top"><div class="orb"></div><div><div class="big">人狼GMノート</div><div class="sub">準備：参加者と配役</div></div></div>
+<section><h2>参加者</h2><p class="mut">1行に1人、名前を入力してください。</p><textarea id="names" placeholder="たろう&#10;はなこ&#10;…">${esc(S.names)}</textarea></section>
+<section><h2>役職の人数</h2>${SP.map(r=>`<div class="row"><div>${R[r][0]}<small>${R[r][1]}</small></div><div class="st"><button data-act="sp" data-r="${r}" data-d="-1" aria-label="${R[r][0]}を減らす">−</button><b>${S.sp[r]}</b><button data-act="sp" data-r="${r}" data-d="1" aria-label="${R[r][0]}を増やす">＋</button></div></div>`).join('')}
+<button data-act="rec" style="margin-top:10px">人数に合わせておすすめ配役にする</button>
+<label class="row"><span>初日の夜は襲撃なし<small>多くのルールで採用されています</small></span><input type="checkbox" data-act="first" ${S.first?'checked':''} style="width:24px;height:24px"></label>
+<div id="sum">${sumH()}</div></section>`}
+
+function selH(k,list,ph){return `<select data-sel="${k}" aria-label="${ph}"><option value="">${ph}</option>${list.map(p=>`<option value="${p.id}"${S.night[k]===p.id?' selected':''}>${esc(p.name)}</option>`).join('')}</select>`}
+const step=(t,b)=>`<div class="step"><p>${t}</p>${b||''}</div>`;
+
+function vNight(){const al=alive();let h=step('全員、目を閉じてください。');
+h+=step('人狼だけ目を開けて、襲撃先を相談してもらいます。',(S.day===1&&S.first)?'<p class="mut">初日は襲撃なし（設定）。</p>':selH('wolf',al.filter(p=>p.role!=='wolf'),'襲撃先を選ぶ'));
+if(has('seer')){const t=pl(S.night.seer);h+=step('占い師だけ目を開けて、占う相手を指さしてもらいます。',liveHas('seer')?selH('seer',al.filter(p=>p.role!=='seer'),'占い先を選ぶ')+(t?`<p class="res">結果：${esc(t.name)}さん＝<b>${t.role==='wolf'?'人狼（親指を下）':'人間（親指を上）'}</b></p>`:''):'<p class="mut">死亡済み。呼んだふりをします。</p>')}
+if(has('knight')&&!(S.day===1&&S.first&&false))h+=step('騎士だけ目を開けて、守る相手を指さしてもらいます。',liveHas('knight')?selH('guard',al,'守る相手を選ぶ'):'<p class="mut">死亡済み。呼んだふりをします。</p>');
+if(has('medium'))h+=step('霊媒師だけ目を開けてもらいます。',liveHas('medium')?(S.last?`<p class="res">${esc(S.last.name)}さん（昨日処刑）＝<b>${S.last.wolf?'人狼（親指を下）':'人間（親指を上）'}</b></p>`:'<p class="mut">昨日の処刑はありません。</p>'):'<p class="mut">死亡済み。呼んだふりをします。</p>');
+if(has('role1')){const c=S.players.filter(p=>!p.alive&&p.role!=='wolf');h+=step('役職1だけ目を開けて、復活させたい人を指さしてもらいます（ゲーム中1回）。',!liveHas('role1')?'<p class="mut">死亡済み。呼んだふりをします。</p>':S.used1?'<p class="mut">能力は使用済みです。呼んだふりをします。</p>':c.length?selH('revive',c,'復活させる人を選ぶ'):'<p class="mut">復活できる人がいません。</p>')}
+h+=step('全員、目を開けてください。朝になりました。');
+return `<section><h2>夜の進行</h2>${h}<button class="pri" data-act="dawn">朝を迎える</button></section>`}
+
+function vDay(){const al=alive();const mx=Math.max(0,...al.map(p=>S.votes[p.id]||0));const top=al.filter(p=>mx>0&&(S.votes[p.id]||0)===mx);
+const ex=top.length===1?`<button class="pri" data-act="exec" data-id="${top[0].id}">${esc(top[0].name)}さんを処刑する</button>`:`<p class="${top.length>1?'warn':'mut'}">${top.length>1?'同票です。決選投票をしてください。':'票を数えましょう。'}</p>`;
+return `<section><h2>議論タイマー</h2><div id="tm" class="${T.left<=0?'end':''}">${fmt(Math.max(0,T.left))}</div>
+<div class="tools"><button data-act="tgo">${T.run?'止める':'スタート'}</button><button data-act="trs">戻す</button><button data-act="tm" data-d="-1">−1分</button><button data-act="tm" data-d="1">＋1分</button></div></section>
+<section><h2>投票</h2><p class="mut">各自が指さした票を数えて入力します。</p>${al.map(p=>`<div class="row"><span>${esc(p.name)}</span><div class="st"><button data-act="vote" data-id="${p.id}" data-d="-1" aria-label="${esc(p.name)}の票を減らす">−</button><b>${S.votes[p.id]||0}</b><button data-act="vote" data-id="${p.id}" data-d="1" aria-label="${esc(p.name)}の票を増やす">＋</button></div></div>`).join('')}${ex}
+<button data-act="skip" style="width:100%;margin-top:8px">処刑せず夜へ</button></section>`}
+
+function vGame(){const al=alive(),wc=al.filter(p=>p.role==='wolf').length,over=S.phase==='over',show=S.reveal||over;
+const head=over?'ゲーム終了':`${S.day}日目の${S.phase==='night'?'夜':'昼'}`;
+return `<div class="top"><div class="orb"></div><div><div class="big">${head}</div><div class="sub">生存 ${al.length}人（人狼 ${wc}／その他 ${al.length-wc}）</div></div></div>
+${over?`<section class="win"><h2>${S.winner}の勝利</h2><p>お疲れさまでした！</p><button class="pri" data-act="new">もう一度遊ぶ（配役し直し）</button></section>`:S.phase==='night'?vNight():vDay()}
+<section><h2>参加者</h2><div class="tools" style="margin-bottom:6px"><button data-act="reveal">${show?'役職を隠す':'役職を見る（GMだけ）'}</button></div>
+${S.players.map(p=>`<div class="row ${p.alive?'':'dead'}"><div><span class="nm">${esc(p.name)}</span><small class="${show&&p.role==='wolf'?'wolf':''}">${show?R[p.role][0]:'役職は非表示'}</small></div><button class="chip" data-act="alive" data-id="${p.id}" title="生死を手動で切り替え">${p.alive?'生存':'死亡'}</button></div>`).join('')}
+<p class="mut">生存／死亡のボタンは、ルール上のイレギュラーを手動で直したいときに使えます。</p></section>
+<section><h2>記録</h2><ol class="log">${S.log.map(m=>`<li>${esc(m)}</li>`).join('')}</ol></section>
+<button class="${S.confirm?'dng':''}" data-act="reset" style="width:100%">${S.confirm?'本当に最初に戻しますか？もう一度タップ':'最初からやり直す'}</button>`}
+
+function check(){const al=alive(),w=al.filter(p=>p.role==='wolf').length,h=al.length-w;
+if(w===0)end('村人陣営');else if(w>=h)end('人狼陣営')}
+function end(t){S.phase='over';S.winner=t;log(`${t}の勝利`)}
+function nextNight(){S.day++;S.phase='night';S.night={wolf:'',seer:'',guard:''};S.votes={}}
+function stopT(){clearInterval(T.id);T.run=false}
+function tick(){T.left--;const e=$('#tm');if(e)e.textContent=fmt(Math.max(0,T.left));if(T.left<=0){stopT();try{navigator.vibrate&&navigator.vibrate([300,150,300])}catch(x){}render()}}
+
+function act(a,d){
+if(a==='sp'){S.sp[d.r]=Math.max(0,S.sp[d.r]+ +d.d)}
+else if(a==='rec'){S.sp=Object.assign({role1:0},rec(names().length))}
+else if(a==='first'){S.first=!S.first;save();return}
+else if(a==='start'){const ns=names(),roles=[];SP.forEach(r=>{for(let i=0;i<S.sp[r];i++)roles.push(r)});while(roles.length<ns.length)roles.push('villager');
+for(let i=roles.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[roles[i],roles[j]]=[roles[j],roles[i]]}
+S.players=ns.map((n,i)=>({id:'p'+i,name:n,role:roles[i],alive:true}));S.log=[`ゲーム開始（${ns.length}人）`];S.day=1;S.phase='night';S.night={wolf:'',seer:'',guard:''};S.votes={};S.last=null;S.reveal=false;S.winner='';S.used1=false}
+else if(a==='reveal'){S.reveal=!S.reveal}
+else if(a==='alive'){const p=pl(d.id);p.alive=!p.alive;log(`${p.name}さんを手動で${p.alive?'生存':'死亡'}に変更`);if(S.phase!=='setup'&&S.phase!=='over')check()}
+else if(a==='dawn'){const n=S.night,t=pl(n.wolf);let m;
+if(has('seer')&&pl(n.seer))log(`${S.day}夜 占い：${pl(n.seer).name}さん＝${pl(n.seer).role==='wolf'?'人狼':'人間'}`);
+if(S.day===1&&S.first)m='初日の夜は襲撃なし';
+else if(!t)m='襲撃先が未選択のため犠牲者なし';
+else if(n.wolf===n.guard)m=`${t.name}さんは騎士に守られ、犠牲者なし`;
+else{t.alive=false;m=`${t.name}さんが襲撃されて死亡`}
+log(`${S.day}日目の朝：${m}`);{const rv=pl(S.night.revive);if(rv&&!rv.alive&&!S.used1&&liveHas('role1')){rv.alive=true;S.used1=true;log(`${S.day}日目の朝：${rv.name}さんが復活`)}S.night.revive=''}S.phase='day';T.left=S.min*60;stopT();check()}
+else if(a==='vote'){S.votes[d.id]=Math.max(0,(S.votes[d.id]||0)+ +d.d)}
+else if(a==='exec'){const p=pl(d.id);p.alive=false;S.last={name:p.name,wolf:p.role==='wolf'};log(`${S.day}日目：${p.name}さんを処刑（${S.last.wolf?'人狼':'人間'}）`);stopT();check();if(S.phase!=='over')nextNight()}
+else if(a==='skip'){S.last=null;log(`${S.day}日目：処刑なし`);stopT();nextNight()}
+else if(a==='tgo'){if(T.run)stopT();else{if(T.left<=0)T.left=S.min*60;T.run=true;T.id=setInterval(tick,1000)}}
+else if(a==='trs'){stopT();T.left=S.min*60}
+else if(a==='tm'){S.min=Math.min(30,Math.max(1,S.min+ +d.d));if(!T.run)T.left=S.min*60}
+else if(a==='new'){S.phase='setup';S.players=[];S.log=[];S.winner='';S.last=null;stopT()}
+else if(a==='reset'){if(!S.confirm){S.confirm=true;render();setTimeout(()=>{if(S.confirm){S.confirm=false;render()}},4000);return}
+const keep={names:S.names,sp:S.sp,first:S.first,min:S.min};S=Object.assign(def(),keep);stopT();T.left=S.min*60}
+render()}
+
+document.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(b&&b.tagName==='BUTTON')act(b.dataset.act,b.dataset)});
+document.addEventListener('change',e=>{const t=e.target;if(t.dataset.sel){S.night[t.dataset.sel]=t.value;render()}else if(t.dataset.act==='first')act('first',{})});
+document.addEventListener('input',e=>{if(e.target.id==='names'){S.names=e.target.value;save();upSum()}});
+render();
+</script>
+</body>
+</html>
